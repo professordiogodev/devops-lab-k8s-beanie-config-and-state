@@ -2,7 +2,7 @@
 
 | | |
 |-|-|
-| **Time** | 105-120 min |
+| **Time** | 90-105 min |
 | **Cost** | free on a local cluster |
 | **You need** | Docker, kubectl, git, curl, Python 3 and a local Kubernetes cluster (kind, OrbStack or Docker Desktop) running |
 
@@ -10,7 +10,7 @@
 
 1. **Fork** this repository to your own GitHub account (button at the top right).
 2. Clone **your fork** in your Ubuntu environment (WSL on Windows, your OrbStack machine on Mac).
-3. Read the lab below (the same text is in [`LAB.md`](LAB.md)) and follow the mission.
+3. Read the lab below (the same text is in [`LAB.md`](LAB.md)) and follow the mission. A word in angle brackets in a command, like `<handle>` or `<id>`, is a placeholder: replace it, brackets included, with your own value.
 4. Answer the questions in [`SUBMISSION.md`](SUBMISSION.md). Where a question asks for output, paste it in a code block. No screenshots needed.
 5. Commit and push. Open the **Actions** tab of your fork (click *I understand my workflows, go ahead and enable them* the first time). The **Lab check** shows what is still missing.
 6. When the check is green, **submit the URL of your fork** in the course platform.
@@ -22,7 +22,7 @@
 
 ## 🎬 The situation
 
-<p align="center"><img src="assets/gifs/situation.gif" width="300" alt="Two replicas showing different orders from their own memory"></p>
+<p align="center"><img src="assets/gifs/situation.gif?v=920538b9" width="300" alt="Two replicas showing different orders from their own memory"></p>
 
 ```text
 BUG REPORT #212 - "My order disappeared"                  status: reproducible
@@ -46,7 +46,7 @@ Each pod keeps its orders in its own memory, and a pod's memory dies with the po
 > - Point `orders` at it, then delete the database pod and every `orders` pod, and still find every order
 > - Tear it all down and prove it
 
-**Time:** 105-120 min | **Cost:** free on a local cluster | **You need:** Docker, `kubectl`, git, curl, Python 3 and a local Kubernetes cluster running (kind, OrbStack or Docker Desktop with Kubernetes enabled). Check with `kubectl get nodes`.
+**Time:** 90-105 min | **Cost:** free on a local cluster | **You need:** Docker, `kubectl`, git, curl, Python 3 and a local Kubernetes cluster running (kind, OrbStack or Docker Desktop with Kubernetes enabled). Check with `kubectl get nodes`.
 
 <p align="center"><img src="assets/divider.svg" alt="" width="100%"></p>
 
@@ -66,7 +66,7 @@ kubectl get pods -n beanie -w
 
 ## Part 1 - See the bug
 
-<p align="center"><img src="assets/gifs/recon.gif" width="640" alt="Terminal recording: Beanie pods running with no ConfigMap, Secret or StatefulSet yet"></p>
+<p align="center"><img src="assets/gifs/recon.gif?v=6ba9016a" width="640" alt="Terminal recording: Beanie pods running with no ConfigMap, Secret or StatefulSet yet"></p>
 
 ```bash
 kubectl port-forward -n beanie svc/gateway 8000:8000
@@ -92,6 +92,33 @@ The count jumps around. The Service balances requests over the two pods, and eac
 ## Part 2 - Settings in a ConfigMap
 
 Write `k8s/config.yaml`: a ConfigMap `beanie-config` in the namespace `beanie` holding `LOG_LEVEL`, `LOG_FORMAT`, `DOWNSTREAM_TIMEOUT` and `MAX_ITEMS_PER_ORDER` (see `.env.example` in `beanie/` for the meaning and sensible values). Then make `orders` read them with `envFrom` (TODO A in `k8s/base/orders.yaml`).
+
+<details>
+<summary>Stuck? Show the ConfigMap and the envFrom line</summary>
+
+A ConfigMap is a name and a `data` map of text values. Every value is a string, so numbers go in quotes:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: beanie-config
+  namespace: beanie
+data:
+  LOG_LEVEL: info
+  LOG_FORMAT: json
+  DOWNSTREAM_TIMEOUT: "2"
+  MAX_ITEMS_PER_ORDER: "20"
+```
+
+In `k8s/base/orders.yaml`, inside the container and next to `env:`, add:
+
+```yaml
+          envFrom:
+            - configMapRef: {name: beanie-config}
+```
+
+</details>
 
 > [!NOTE]
 > **Think** Why is the **database URL** not in the ConfigMap? What is the difference between a value that is merely "configuration" and one that is a "secret"?
@@ -128,6 +155,65 @@ Write `k8s/postgres.yaml` with two objects:
 1. A **headless Service** `postgres` (`clusterIP: None`) on port 5432: it gives the pod a stable DNS name and does not load-balance.
 2. A **StatefulSet** `postgres` (image `postgres:16`, one replica, `serviceName: postgres`) with the environment `POSTGRES_DB=beanie`, `POSTGRES_USER=beanie`, `POSTGRES_PASSWORD` **from the Secret** (`secretKeyRef`), `PGDATA=/var/lib/postgresql/data/pgdata` (a subdirectory: a fresh volume often contains `lost+found`, which stops PostgreSQL from initialising), a readiness probe using `pg_isready`, requests and a memory limit, and a **`volumeClaimTemplates`** entry of 1Gi mounted at `/var/lib/postgresql/data`.
 
+<details>
+<summary>Stuck? Show the Service and the StatefulSet, with two gaps</summary>
+
+The headless Service is complete. In the StatefulSet, the two `...` are yours: the readiness probe (`exec` with a `command` list: `pg_isready -U beanie -d beanie`, every 5 seconds) and the `volumeClaimTemplates` entry (a claim named `data`, `ReadWriteOnce`, 1Gi, and the container mounts it at `/var/lib/postgresql/data` with `volumeMounts`):
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: beanie
+spec:
+  clusterIP: None
+  selector: {app: postgres}
+  ports:
+    - port: 5432
+      name: pg
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: beanie
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          env:
+            - {name: POSTGRES_DB, value: beanie}
+            - {name: POSTGRES_USER, value: beanie}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: db-credentials, key: POSTGRES_PASSWORD}
+          readinessProbe:
+            ...
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            ...
+  volumeClaimTemplates:
+    ...
+```
+
+A `volumeClaimTemplates` entry looks like a PVC without the `kind` and `apiVersion`: `metadata.name`, then a `spec` with `accessModes` and `resources.requests.storage`.
+
+</details>
+
 ```bash
 kubectl apply -f k8s/postgres.yaml
 kubectl get pods,pvc,pv -n beanie
@@ -149,6 +235,21 @@ postgresql://beanie:<password>@postgres:5432/beanie
 ```
 
 The Secret is the only place the password lives; the URL in the manifest has the *variable*, not the value. Apply and watch the rollout. Place orders and list them again:
+
+<details>
+<summary>Stuck? Show the two variables</summary>
+
+Both go in the `env:` list of `orders`, **in this order**, because a `$(NAME)` can only use a variable defined above it:
+
+```yaml
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: db-credentials, key: POSTGRES_PASSWORD}
+            - name: DATABASE_URL
+              value: "postgresql://beanie:$(POSTGRES_PASSWORD)@postgres:5432/beanie"
+```
+
+</details>
 
 ```bash
 kubectl apply -f k8s/base/orders.yaml
@@ -177,13 +278,15 @@ Change one value in the ConfigMap (for example `LOG_LEVEL` to `debug`), apply it
 
 ## Part 7 - Prove it
 
-<p align="center"><img src="assets/gifs/verify.gif" width="640" alt="Terminal recording: verify.sh ending with ALL CHECKS PASSED 17 of 17, orders surviving the deletion of the database pod"></p>
+<p align="center"><img src="assets/gifs/verify.gif?v=b8ee0ed7" width="640" alt="Terminal recording: verify.sh ending with ALL CHECKS PASSED 17 of 17, orders surviving the deletion of the database pod"></p>
 
 ```bash
 ./verify.sh
 ```
 
 It checks that no secret is in your files, reads the ConfigMap, Secret, StatefulSet and PVC from the cluster, places orders, checks that every `orders` replica shows the same data, and then deletes the database pod and every `orders` pod. Fix what is red and run it again until it ends with **ALL CHECKS PASSED**.
+
+Run it when `kubectl get pods -n beanie` shows everything `Running` and Ready. Straight after the apply the claim may still be `Pending`, which fails one early check; wait a minute and run it again.
 
 > [!TIP]
 > **Stuck?** `orders` in `CrashLoopBackOff`: the database is not ready or the URL is wrong (`kubectl logs`); remember `orders` needs PostgreSQL at startup. PVC `Pending`: no default StorageClass. `initdb: directory ... exists but is not empty`: you forgot `PGDATA`. `PoolTimeout` or `couldn't get a connection` right after you set the Secret: look at the password for `/`, `@` or `:`, which break the URL. `password authentication failed`: the Secret was created *after* PostgreSQL first initialised its data directory with another password; delete the StatefulSet **and** the PVC and start again. `$(POSTGRES_PASSWORD)` appears literally in the URL: the variable must be defined *before* `DATABASE_URL` in the `env` list.
@@ -199,7 +302,7 @@ It checks that no secret is in your files, reads the ConfigMap, Secret, Stateful
 <!-- teardown:start (generated by labs.py, do not edit) -->
 ## Tear down (mandatory)
 
-<p align="center"><img src="assets/gifs/teardown.gif" width="640" alt="Terminal recording: teardown.sh then verify-teardown.sh ending with TEARDOWN VERIFIED 3 of 3"></p>
+<p align="center"><img src="assets/gifs/teardown.gif?v=f17c2af4" width="640" alt="Terminal recording: teardown.sh then verify-teardown.sh ending with TEARDOWN VERIFIED 3 of 3"></p>
 
 Resources left behind cost money, keep doors open and pollute the next lab. Removing what you created is part of the job, so it is part of the submission: **you must prove it is gone**.
 
