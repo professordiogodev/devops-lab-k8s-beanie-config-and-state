@@ -60,6 +60,8 @@ kubectl apply -f k8s/base/
 kubectl get pods -n beanie -w
 ```
 
+Run it **without** `sudo`.
+
 `k8s/base/` is a working Beanie (the result of the previous lab). `orders` runs two replicas and has no database. Read `k8s/TODO.md`.
 
 <p align="center"><img src="assets/divider.svg" alt="" width="100%"></p>
