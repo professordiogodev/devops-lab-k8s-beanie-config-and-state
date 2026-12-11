@@ -6,6 +6,9 @@
 | **Cost** | free on a local cluster |
 | **You need** | Docker, kubectl, git, curl, Python 3 and a local Kubernetes cluster (kind, OrbStack or Docker Desktop) running |
 
+> [!TIP]
+> **Read this the day before:** [`before.pdf`](before.pdf) is one page with the problem, the steps, the key ideas and the traps of this lab. It takes five minutes.
+
 ## How this lab works
 
 1. **Fork** this repository to your own GitHub account (button at the top right).
@@ -22,7 +25,7 @@
 
 ## 🎬 The situation
 
-<p align="center"><img src="assets/gifs/situation.gif?v=920538b9" width="300" alt="Two replicas showing different orders from their own memory"></p>
+<p align="center"><img src="assets/gifs/situation.gif?v=1c44e1eb" width="300" alt="Two replicas showing different orders from their own memory"></p>
 
 ```text
 BUG REPORT #212 - "My order disappeared"                  status: reproducible
